@@ -4,7 +4,7 @@ Repository documenting our Shaastra CTF participation.
 
 ## Categories
 - Cryptography
-- Digital Forensics
+- PWN
 
 ## Repository Contents
 - Challenge writeups
