@@ -1,0 +1,101 @@
+# scan mania
+
+## category
+osint
+
+## challenge description
+we found a disk while surfing through the internet, analyze it
+
+flag format: `Shaastra{...}`
+
+## tools used
+- linux terminal
+- sleuth kit
+- mmls
+- fls
+- fsstat
+- tsk_recover
+- exiftool
+- base64
+- imagemagick
+- file
+
+## methodology
+
+1. first look
+
+after downloading the provided zip file, i extracted it and found a raw disk image named `diskkkk.img`, instead of directly opening random files i decided to inspect the disk structure first and understand what was actually inside it
+
+2. checking the disk partitions
+
+i used the following commands to inspect the partition layout and filesystem
+
+```bash
+mmls diskkkk.img
+fls -r -o 2048 diskkkk.img
+tsk_recover -o 2048 -e diskkkk.img out/
+```
+
+the disk contained a linux partition starting at sector 2048 and the filesystem was identified as ext4, after recovering the files i found multiple directories including desktop, documents, music and pictures, there were quite a few files so not everything looked relevant at first
+
+3. checking the image files
+
+inside the pictures directory i found two interesting files named `window.png` and `flag`, but when i checked their actual file types using `file` i realised both were HEIC images instead of their expected extensions, so the filenames were kinda misleading
+
+i converted the images using imagemagick so they could be viewed properly
+
+```bash
+magick flag flag.png
+```
+
+4. finding the handwritten part
+
+after opening the converted `flag` image i found a handwritten string on a piece of paper
+
+`_the_fl@g}`
+
+this looked like the ending portion of the flag, so i kept it aside and checked the other image for more clues
+
+5. digging into image metadata
+
+the `window.png` image looked pretty normal visually, just a window screen, but instead of spending more time staring at it i decided to inspect its metadata using exiftool
+
+```bash
+exiftool window.png
+```
+
+there was an unusual `Owner Name` field containing what looked like base64 encoded data, so i extracted that specific metadata field and decoded it multiple times
+
+```bash
+exiftool -s3 -OwnerName window.png | base64 -d | base64 -d | base64 -d | base64 -d
+```
+
+after four rounds of decoding i got the first part
+
+`Shaastra{Th!s_1s`
+
+6. combining the flag
+
+now i had both parts and there wasnt any missing middle section after all lol, joining the metadata value with the handwritten text gave the complete flag
+
+first part: `Shaastra{Th!s_1s`
+
+second part: `_the_fl@g}`
+
+flag - Shaastra{Th!s_1s_the_fl@g}
+
+## scripts
+no custom scripts used, the investigation was performed using command line tools
+
+## findings
+
+- the disk contained an ext4 partition starting at sector 2048
+- both image files had misleading extensions and were actually HEIC images
+- the first part of the flag was hidden inside the Owner Name EXIF metadata field using four layers of base64 encoding
+- the second part was handwritten in the other image
+- several files on the disk were decoys, including the executable files and music file
+- checking metadata and actual file signatures was more useful than relying on filenames alone
+
+## root cause
+
+the flag was split between image metadata and visible content, with multiple layers of base64 encoding hiding the first part, checking only the actual image content would have missed the metadata clue
