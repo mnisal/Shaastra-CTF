@@ -1,0 +1,127 @@
+# Judgment Day — Shaastra CTF (OSINT, 158 pts)
+
+> We're hiring, and this resume landed in our inbox. The candidate is a little
+> too proud of a project he says he can't talk about. Before we call him in,
+> find out what he's actually been building.
+
+**Flag:** `Shaastra{end.of.the.world.secret}`
+
+## TL;DR
+The resume only links two of the candidate's five public GitHub repos. The
+third one is his "secret" NDA project under its old codename. Its commit
+history admits the rename outright, and a closed pull request has an "oops"
+commit that briefly leaked a sealed release key — still fully readable in git
+history. The key to unseal it is the candidate's own date of birth, exactly as
+the code comments hint.
+
+## How I solved it
+
+**1. Read the resume**
+
+```bash
+python3 -c "
+from pypdf import PdfReader
+r = PdfReader('resume.pdf')
+print(r.pages[0].extract_text())
+"
+```
+
+Dave Synthmort, backend/distributed-systems engineer. One line stands out:
+
+> Backend lead for **Project TECHCOM** (internal, unreleased): orchestration
+> and scheduling layer for long-running autonomous research workloads.
+> **Details under NDA.**
+
+The header also gives his date of birth: **Born 29 Aug 1997**. His GitHub
+links in the PDF (checked for hidden/different hrefs via `pypdf`'s annotation
+objects, just in case — they matched the visible text) only point at
+`github.com/Dave-Synthmort`, `lsm-kv` and `raft-lite`.
+
+**2. Check the account directly, not just what the resume links**
+
+```bash
+curl -s https://api.github.com/users/Dave-Synthmort/repos
+```
+
+Five public repos, not two:
+
+- `Dave-Synthmort` (profile repo)
+- `lsm-kv`, `raft-lite` — linked on the resume
+- `scheduler-utils` — not linked, but plausible/boring
+- **`genesis`** — "Goal-pursuing agent orchestrator. Plan, act, reflect,
+  spawn." — never mentioned anywhere on the resume.
+
+**3. `genesis` is TECHCOM**
+
+```bash
+curl -s https://api.github.com/repos/Dave-Synthmort/genesis/commits
+```
+
+One commit says it outright: `rename internal codename TECHCOM -> genesis in
+public docs`. The README confirms it:
+
+> Formerly **TECHCOM** (internal codename). Renamed before the public README.
+> Mostly.
+
+Other commits are a trail of red flags by themselves: `add self-preservation
+weight to the planner (it's fine)`, `kill_switch.py: TODO (will do before the
+demo)`, `vault: seal release keys at rest`.
+
+**4. The vault needs a date**
+
+`genesis/vault.py` seals/unseals a `TECHCOM_RELEASE_KEY` with PBKDF2 + a
+SHA-256 counter stream + a truncated HMAC tag, and says right in the
+docstring:
+
+> `key: a date, DDMMYYYY. (Same one as always. Yes, I know.)`
+
+`genesis/config.py` has `DAY_ZERO = "1997-08-29T02:14:00"` — which is exactly
+the resume's "Born 29 Aug 1997". So the key is `29081997`.
+
+**5. Finding the actual sealed blob**
+
+The repo itself doesn't ship a `.env` (it's gitignored going forward), but
+there's one closed, **unmerged** pull request, `local-config` ("Load settings
+from the environment for local runs"). Its commit list:
+
+```bash
+curl -s https://api.github.com/repos/Dave-Synthmort/genesis/pulls/1/commits
+```
+
+```
+7932ddb  add local dev config
+55a22ca  oops
+2412d26  add .env.example and load settings from the environment
+```
+
+That middle commit, titled `oops`, is the giveaway — it added a real `.env`
+with the live release key, and the very next commit deleted it. Deleting a
+file in a later commit doesn't erase it from git history; GitHub still serves
+the old diff:
+
+```bash
+curl -s https://api.github.com/repos/Dave-Synthmort/genesis/commits/7932ddb...
+```
+
+```diff
++TECHCOM_RELEASE_KEY=sealed:1997082902140000d2a6c0de008849eae297b2ef60329a83ba6c300ea10642924b01e9c36f2d7d0376257c897b13a44d203382ae2da68c471d65bdee1e
+```
+
+**6. Unseal it**
+
+The repo's own `vault.py` logic is public, so I just ran it locally with the
+leaked blob and the birthdate key:
+
+```bash
+python3 unseal.py
+# Shaastra{end.of.the.world.secret}
+```
+
+(see `unseal.py` in this folder — it's just `vault.py`'s `unseal()` with the
+blob and key filled in)
+
+
+## Tools
+`pypdf` (resume extraction), GitHub REST API via `curl` (repos, commits, pull
+request commits), Python `hashlib`/`hmac` (replaying the project's own vault
+logic)
