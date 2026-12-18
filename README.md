@@ -4,6 +4,7 @@ Repository documenting our Shaastra CTF participation.
 
 ## Categories
 - Cryptography
+- OSINT
 - PWN
 
 ## Repository Contents
